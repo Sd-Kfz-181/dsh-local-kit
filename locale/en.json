@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Local kit: turn stats + workspace models",
+    "description": "A composer pill with the newest Turn's time to first token and output speed, plus a Settings page that sets the default model per workspace directory and the deployment default."
+  }
+}

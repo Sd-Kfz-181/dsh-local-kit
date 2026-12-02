@@ -1,0 +1,76 @@
+{
+  "name": "dsh-local-kit",
+  "version": "3.1.0",
+  "private": true,
+  "description": "Two local DeepSeek Harness features in one bundle: the newest-Turn live TTFT/TPS composer pill and the per-workspace default-model Settings page.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sd-Kfz-181/dsh-local-kit.git"
+  },
+  "author": "Sd-Kfz-181",
+  "keywords": [
+    "dsh",
+    "dsh-bundle",
+    "dsh-plugin",
+    "deepseek-harness",
+    "ttft",
+    "tps",
+    "stats",
+    "default-model",
+    "workspace",
+    "settings"
+  ],
+  "scripts": {
+    "test": "node test/fold.mjs && node test/manifest.mjs && node test/match.mjs && node test/host-probe.mjs && node test/client-global-probe.mjs",
+    "probe:resolve": "node test/resolve-probe.mjs",
+    "probe:config": "node test/config-probe.mjs",
+    "probe:client": "node test/client-global-probe.mjs",
+    "probe:sessions": "node test/session-route-probe.mjs"
+  },
+  "engines": {
+    "dsh": ">=0.2.0-rc.2 <0.3.0-0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.0-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-api-session-controller": ">=0.2.0-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-client-locale": ">=0.2.0-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-client-ui-chat": ">=0.2.0-rc.2 <0.3.0-0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "match.js",
+    "cordis.patch.yml",
+    "locale",
+    "test",
+    "README.md"
+  ],
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.0-rc.2 <0.3.0-0"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  }
+}

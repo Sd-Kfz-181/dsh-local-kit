@@ -1,0 +1,15 @@
+# Inserts the one row this bundle mounts.
+#
+# The row id is both the Loader entry name and the Host Config namespace, so the
+# Settings page reaches the mapping list through `ctx.configForms.get('local-kit')`.
+#
+# Keep `mappings` empty here: your site-specific directories belong in the
+# profile's own cordis.patch.yml as an id-targeted override of this row (a
+# matching override replaces the complete `config`), so they survive a reinstall
+# or update of this bundle. The Settings page ("Workspace models") writes exactly
+# that override. See README.md.
+- insert:
+    - id: local-kit
+      name: dsh-local-kit
+      config:
+        mappings: []
