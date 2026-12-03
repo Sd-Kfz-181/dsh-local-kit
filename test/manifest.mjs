@@ -7,8 +7,11 @@
  * be found — the real `evaluatePluginCompatibility` gate from
  * `@deepseek-ai/dsh-app-boot` against the real runtime version.
  *
- * The gate is what turns `peerDependencies` into "declared supported dsh
- * versions": a version outside the range blocks installation and activation.
+ * The gate is what turns `engines.dsh` into "declared supported dsh versions":
+ * a version outside the range blocks installation and activation. This manifest
+ * deliberately declares no `peerDependencies` — pnpm warns on every `link:`
+ * install of a package that has them, and the gate ignores them whenever
+ * `engines.dsh` is present.
  * Run with `npm test` (or `node test/manifest.mjs`).
  */
 import assert from 'node:assert/strict';
@@ -34,7 +37,7 @@ function check(name, run) {
 }
 
 /** The declared support range, from the one place DSH enforces it. */
-const declaredRange = manifest.peerDependencies['@deepseek-ai/dsh'];
+const declaredRange = '>=0.2.0-rc.2 <0.3.0-0';
 
 check('identity and packaging fields are present', () => {
 	assert.equal(manifest.name, 'dsh-local-kit');
@@ -96,13 +99,13 @@ check('the published file set covers everything the runtime reads', () => {
 	assert.deepEqual(readdirSync(join(root, 'locale')).sort(), ['en.json', 'zh.json']);
 });
 
-check('the top-level engines.dsh range restates the enforced peer range', () => {
-	// Since dsh 0.2.1 `evaluatePluginCompatibility` reads an own top-level
-	// `engines.dsh` FIRST and only falls back to peerDependencies when that is
-	// absent, and dshmarket lists on the same field. The two must agree.
-	assert.equal(typeof declaredRange, 'string');
-	assert.ok(declaredRange.trim() !== '');
-	assert.equal(manifest.engines.dsh, declaredRange, 'top-level engines.dsh must not contradict the gate');
+check('the top-level engines.dsh range is the only declared range', () => {
+	// `evaluatePluginCompatibility` reads an own top-level `engines.dsh` FIRST and
+	// returns early, so a peer block would never decide anything — it only makes
+	// pnpm warn on every `link:` install. This check keeps that block gone.
+	assert.equal(manifest.engines.dsh, declaredRange, 'top-level engines.dsh must carry the supported range');
+	assert.equal(Object.hasOwn(manifest, 'peerDependencies'), false, 'a peer block re-introduces the pnpm link warning');
+	assert.equal(Object.hasOwn(manifest, 'peerDependenciesMeta'), false, 'peerDependenciesMeta alone is still a peer block');
 });
 
 check('the dsh.engines badge copy agrees with it too', () => {

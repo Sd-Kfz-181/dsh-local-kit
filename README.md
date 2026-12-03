@@ -104,7 +104,9 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 "engines": { "dsh": ">=0.2.0-rc.2 <0.3.0-0" }
 ```
 
-顶层 `engines.dsh` 是 dsh 0.2.1 起真正被读的那一份（`evaluatePluginCompatibility` 优先它，没有才回退 `peerDependencies`），`dsh.engines.dsh` 保留为同一范围的徽标副本，`test/manifest.mjs` 断言两者一致。`peerDependencies` 里列的是本 bundle 真正用到的三个客户端包（会话事件窗口、locale、`composer.dock` 的拥有者），某个包改名或拆包时会被拦下而不是运行时静默失效。
+顶层 `engines.dsh` 是 dsh 0.2.1 起真正被读的那一份（`evaluatePluginCompatibility` 见到它就返回，不再看 `peerDependencies`），`dsh.engines.dsh` 保留为同一范围的徽标副本，`test/manifest.mjs` 断言两者一致。
+
+**manifest 里不声明 `peerDependencies`**：只要存在 peer 块，pnpm 每次 `link:` 安装都会打印「the linked in dependency will not resolve the peer dependencies」的警告，而兼容门在有 `engines.dsh` 时根本不读 peer；全部标成 `peerDependenciesMeta.optional` 也照旧告警（实测 pnpm 12.14.0）。客户端半真正依赖的六个包仍列在 `dsh.client.inject` 里，由 `dsh-client-modules` 在加载时逐个校验，某个包改名或拆包会在页面加载阶段直接报错，不会静默失效。
 
 - 合并前两个插件分别在 **dsh 0.2.0-rc.2 / 0.2.1-rc.1 / 0.2.1-rc.2 / 0.2.2-rc.1** 上实测；
 - 合并后在 **dsh 0.2.2-rc.5** 上重跑了全部自测，其中包括**真实**的 `evaluatePluginCompatibility`（断言当前运行时通过，且 0.1.0 / 0.3.0 被拒）；
