@@ -1,0 +1,65 @@
+# Publishes one GitHub Release per pushed `v*` tag.
+#
+# The maintainer machine never builds or uploads release assets (workspace rule:
+# `git push` only, releases go through CI). Pushing a tag is therefore the whole
+# release act: this workflow re-runs the offline suite, packs the bundle with the
+# manifest's own `files` list, and attaches the tarball plus checksums.
+#
+# Asset names: `dsh-local-kit-<version>.tgz` is the immutable artifact and
+# `dsh-local-kit.tgz` is a stable alias, so
+# `https://github.com/OWNER/REPO/releases/latest/download/dsh-local-kit.tgz`
+# always resolves to the newest release.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check tag against the manifest version
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match package.json v${version}" >&2
+            exit 1
+          fi
+
+      # No dsh is installed on the runner, so the probes that need one report
+      # SKIP and the rest still gate the release.
+      - name: Test
+        run: npm test
+
+      - name: Pack
+        run: |
+          set -euo pipefail
+          npm pack
+          cp "dsh-local-kit-${VERSION}.tgz" dsh-local-kit.tgz
+          sha256sum "dsh-local-kit-${VERSION}.tgz" dsh-local-kit.tgz > SHA256SUMS
+          cat SHA256SUMS
+
+      # `--notes-from-tag` publishes the annotated tag message as the release
+      # body, so the changelog lives beside the commit it describes.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            "dsh-local-kit-${VERSION}.tgz" dsh-local-kit.tgz SHA256SUMS \
+            --title "dsh-local-kit ${VERSION}" \
+            --notes-from-tag
