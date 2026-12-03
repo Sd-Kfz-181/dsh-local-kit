@@ -12,7 +12,18 @@
  */
 import { MODULE_URL, requirePackage } from './env.mjs';
 
-const { Context, resolveConfig } = requirePackage('@deepseek-ai/cordis');
+// The probe mounts the Host half on a real Cordis, so it needs an installed dsh.
+// A machine without one — a CI runner, a fresh clone — skips instead of failing,
+// the way the manifest compatibility gate and the client probe already do.
+let cordis;
+try {
+	cordis = requirePackage('@deepseek-ai/cordis');
+} catch (error) {
+	console.log(`SKIP host probe: ${error.message}`);
+	process.exit(0);
+}
+
+const { Context, resolveConfig } = cordis;
 
 let failures = 0;
 function check(label, actual, expected) {
