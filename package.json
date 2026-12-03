@@ -1,6 +1,6 @@
 {
   "name": "dsh-local-kit",
-  "version": "3.1.2",
+  "version": "3.1.3",
   "private": true,
   "description": "Two local DeepSeek Harness features in one bundle: the newest-Turn live TTFT/TPS composer pill and the per-workspace default-model Settings page.",
   "type": "module",
