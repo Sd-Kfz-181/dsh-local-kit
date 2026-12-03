@@ -87,7 +87,7 @@ dsh plugin --profile web add link:<本仓库目录>
 
 # tarball（快照副本；npm pack 按 package.json 的 files 生成）
 npm pack
-dsh plugin --profile web add file:<本仓库目录>\dsh-local-kit-3.1.0.tgz
+dsh plugin --profile web add file:<本仓库目录>\dsh-local-kit-<version>.tgz
 
 # 卸载
 dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去掉同名条目
@@ -97,6 +97,20 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 - **`link:` 安装**：改 `client.js` 刷新页面即可（client-modules 的 bundle watch 会重建），改 `index.js`（Host 半）要重启 `dsh web`；重新对本目录执行 `install_bundle` 会报 `ambiguous-install`（依赖已在，这是管理器限制），改完重启即可。
 - **`file:` tarball**：装的是快照副本，改完源码要重新打包并重装。
 - 已装同一个包时再 `install_bundle` 会报 `already-installed`，要先 `remove_bundle`（新包名不受此限）。
+
+### 在其他电脑上安装 / 跟进新版本
+
+不用拷源码，安装对话框（侧边栏 → 插件 → 添加插件）里直接粘来源即可：
+
+| 来源 | 地址 | 说明 |
+|---|---|---|
+| 仓库主干 | `github:Sd-Kfz-181/dsh-local-kit#main` | 已实测可解析；每次重装拉取 `main` 最新提交 |
+| 固定版本 | `github:Sd-Kfz-181/dsh-local-kit#v3.1.2` | 钉住某个 tag（把 `v3.1.2` 换成目标版本） |
+| Release 里的 tgz | `https://github.com/Sd-Kfz-181/dsh-local-kit/releases/latest/download/dsh-local-kit.tgz` | 永远指向最新 Release；本机 HTTPS 到 github.com 受限时用前两种 |
+
+- **发版由 CI 完成**：推 `v*` tag 会触发 `.github/workflows/release.yml`——校验 tag 与 `package.json` 版本一致 → `npm test` → `npm pack` → 建 Release 并上传 `dsh-local-kit-<version>.tgz`、稳定名 `dsh-local-kit.tgz` 与 `SHA256SUMS`。维护机只 `git push`，不在本机打包上传。
+- **升级方式**：非官方插件没有内置「更新」按钮，升级 = 先从 profile `remove` 再按同一来源 `add`，装完刷新页面。
+- **校验**：`sha256sum dsh-local-kit.tgz` 与 Release 里的 `SHA256SUMS` 比对。
 
 ## 支持的 dsh 版本
 
