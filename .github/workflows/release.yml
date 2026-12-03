@@ -21,7 +21,13 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # Windows, not Linux: `test/match.mjs` asserts the Windows path semantics the
+    # plugin actually runs with (drive letters, mixed separators, case folding),
+    # so a Linux runner fails the gate on behaviour that is correct here.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
