@@ -29,7 +29,11 @@ jobs:
       run:
         shell: bash
     steps:
+      # Full history: the annotated tag object has to exist locally, otherwise the
+      # release body below falls back to the commit message (as v3.1.3's did).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -58,14 +62,17 @@ jobs:
           sha256sum "dsh-local-kit-${VERSION}.tgz" dsh-local-kit.tgz > SHA256SUMS
           cat SHA256SUMS
 
-      # `--notes-from-tag` publishes the annotated tag message as the release
-      # body, so the changelog lives beside the commit it describes.
+      # The body is the annotated tag message, read from the local tag object, so
+      # the changelog lives beside the commit it describes and no file has to be
+      # maintained for CI to find it.
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          notes="$(git tag -l --format='%(contents)' "${GITHUB_REF_NAME}")"
+          test -n "$notes" || { echo "tag ${GITHUB_REF_NAME} carries no annotated message" >&2; exit 1; }
           gh release create "${GITHUB_REF_NAME}" \
             "dsh-local-kit-${VERSION}.tgz" dsh-local-kit.tgz SHA256SUMS \
             --title "dsh-local-kit ${VERSION}" \
-            --notes-from-tag
+            --notes "$notes"
