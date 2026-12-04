@@ -108,7 +108,7 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 | 固定版本 | `github:Sd-Kfz-181/dsh-local-kit#v3.1.2` | 钉住某个 tag（把 `v3.1.2` 换成目标版本） |
 | Release 里的 tgz | `https://github.com/Sd-Kfz-181/dsh-local-kit/releases/latest/download/dsh-local-kit.tgz` | 永远指向最新 Release；本机 HTTPS 到 github.com 受限时用前两种 |
 
-- **发版由 CI 完成**：推 `v*` tag 会触发 `.github/workflows/release.yml`——校验 tag 与 `package.json` 版本一致 → `npm test` → `npm pack` → 建 Release 并上传 `dsh-local-kit-<version>.tgz`、稳定名 `dsh-local-kit.tgz` 与 `SHA256SUMS`。维护机只 `git push`，不在本机打包上传。
+- **发版由 CI 完成**：推 `v*` tag 会触发 `.github/workflows/release.yml`——校验 tag 与 `package.json` 版本一致 → `npm test` → `npm pack` → 建 Release 并上传 `dsh-local-kit-<version>.tgz`、稳定名 `dsh-local-kit.tgz` 与 `SHA256SUMS`。正文取**附注 tag** 的信息（`git tag -a … -m` 写什么就发布什么），所以变更说明跟着提交走。job 跑在 `windows-latest`：`test/match.mjs` 断言的是 Windows 路径语义，Linux runner 会误判。维护机只 `git push`，不在本机打包上传。
 - **升级方式**：非官方插件没有内置「更新」按钮，升级 = 先从 profile `remove` 再按同一来源 `add`，装完刷新页面。
 - **校验**：`sha256sum dsh-local-kit.tgz` 与 Release 里的 `SHA256SUMS` 比对。
 
