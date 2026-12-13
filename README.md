@@ -101,16 +101,18 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 
 ### 在其他电脑上安装 / 跟进新版本
 
-不用拷源码，安装对话框（侧边栏 → 插件 → 添加插件）里直接粘来源即可：
+不用拷源码，安装对话框（侧边栏 → 插件 → 添加插件）里直接粘来源即可。**建议钉 tag**：
 
 | 来源 | 地址 | 说明 |
 |---|---|---|
-| 仓库主干 | `github:Sd-Kfz-181/dsh-local-kit#main` | 已实测可解析；每次重装拉取 `main` 最新提交 |
-| 固定版本 | `github:Sd-Kfz-181/dsh-local-kit#v3.1.2` | 钉住某个 tag（把 `v3.1.2` 换成目标版本） |
-| Release 里的 tgz | `https://github.com/Sd-Kfz-181/dsh-local-kit/releases/latest/download/dsh-local-kit.tgz` | 永远指向最新 Release；本机 HTTPS 到 github.com 受限时用前两种 |
+| 固定版本（推荐） | `github:Sd-Kfz-181/dsh-local-kit#v3.3.0` | 钉住某个 tag。pnpm 把**同一个字符串**写回 profile 的 `package.json`，所以重装、换 tag 都能被插件管理器认出来 |
+| 跟 main | `github:Sd-Kfz-181/dsh-local-kit#main` | 首次可用，但**重装同一条 `#main` 是空操作**：pnpm 记着 lockfile 里那个 commit，会打印 `Lockfile is up to date, resolution step is skipped`，不会跟到新提交。要跟进用「更新」（`dsh plugin --profile web update dsh-local-kit`） |
+| Release 里的 tgz | `https://github.com/Sd-Kfz-181/dsh-local-kit/releases/latest/download/dsh-local-kit.tgz` | 永远指向最新 Release；本机 HTTPS 到 github.com 受限时用第一行 |
 
 - **发版由 CI 完成**：推 `v*` tag 会触发 `.github/workflows/release.yml`——校验 tag 与 `package.json` 版本一致 → `npm test` → `npm pack` → 建 Release 并上传 `dsh-local-kit-<version>.tgz`、稳定名 `dsh-local-kit.tgz` 与 `SHA256SUMS`。正文取**附注 tag** 的信息（`git tag -a … -m` 写什么就发布什么），所以变更说明跟着提交走。job 跑在 `windows-latest`：`test/match.mjs` 断言的是 Windows 路径语义，Linux runner 会误判。维护机只 `git push`，不在本机打包上传。
-- **升级方式**：非官方插件没有内置「更新」按钮，升级 = 先从 profile `remove` 再按同一来源 `add`，装完刷新页面。
+- **升级 = 换 tag 再加一次**（`#v3.3.0` → `#v3.4.0`）。pnpm 看到 spec 变了会重新解析，插件管理器也能从「依赖变更」里认出装的是哪个包；装完刷新页面即可，不用先 `remove`（本机 pnpm 12.14 实测：`#v3.2.0` → `#v3.3.0` 装到的版本与 `package.json` 里的 ref 都跟着变）。
+- **别用 HTTPS 的 `.git` 地址重装**：pnpm 会把它规范成 `github:Sd-Kfz-181/dsh-local-kit` 存进 profile；如果这个依赖已经存在，pnpm 什么都不做，而插件管理器在「依赖没有变化」时的兜底是拿**你输入的 spec** 去和保存的值比对——两种形式对不上，就会报 `无法从依赖变更中确定安装了哪一个包`。那不是装失败，是被判成「说不清装了哪个包」，原来那个（可能是被兼容门拒掉的）版本也就原地不动。
+- 任何情况下的兜底：`dsh plugin --profile web remove dsh-local-kit`，再按上面的来源 `add`。
 - **校验**：`sha256sum dsh-local-kit.tgz` 与 Release 里的 `SHA256SUMS` 比对。
 
 ## 支持的 dsh 版本
