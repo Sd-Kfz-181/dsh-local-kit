@@ -6,7 +6,7 @@
 
 | 原插件 | 现在的形态 | 装在哪个位置 |
 |---|---|---|
-| `dsh-live-turn-stats` 1.2.3 | 功能一：输入框下方的「本轮统计」胶囊 | `conversation.composer.dock`，入口 id `live-turn-stats`，order 1.5 |
+| `dsh-live-turn-stats` 1.2.3 | 功能一：输入框下方的「本步统计」胶囊 | `conversation.composer.dock`，入口 id `live-turn-stats`，order 1.5 |
 | `dsh-workspace-default-model` 2.3.0 | 功能二：设置里的「按工作区默认模型」整页 | `settings.section`，入口 id `local-kit`，order 25 |
 
 合并只改了**包、bundle、行**这三层身份，两个功能的代码、行为、自测都是原来的那一份：`client.js` 用两个立即执行作用域装下各自的原实现（各自的常量、词典、helper 互不共享），`index.js` 是原来的工作区策略，`match.js` 原样。装一次、管一个 bundle、刷新一次页面。
@@ -15,24 +15,25 @@
 
 ---
 
-## 功能一：本轮统计（原 `dsh-live-turn-stats`）
+## 功能一：本步统计（原 `dsh-live-turn-stats`）
 
-dsh 自带的「会话统计」是整个会话的平均值——它的 TTFT 是 `ttftMs / ttftSteps`（日志里每个 Step 的平均），TPS 是全会话所有 token 除以所有解码时间。这个胶囊补的是「**这一次回答**怎么样」。
+dsh 自带的「会话统计」是整个会话的平均值——它的 TTFT 是 `ttftMs / ttftSteps`（日志里每个 Step 的平均），TPS 是全会话所有 token 除以所有解码时间。这个胶囊补的是「**单步**怎么样」：一轮对话可以跑一百多个 Step（每次工具调用之后都是一步），把整轮加起来得到的是历史平均，看不出单次请求快慢。
 
 胶囊排在自带统计之后（自带的 `activity` 是 order 0、`usage` 是 order 1，本插件是 1.5）：
 
 | 状态 | 胶囊文字 | 含义 |
 |---|---|---|
-| 还没出首 token | `本轮 等待首字 2.3秒` | 从本轮第一个 Step 的 `step/start`（没有 Step 时从 `turn/start`）开始计时，每秒跳动 |
-| 正在流式输出、提供方还没报 usage | `本轮 3.6秒 · 生成中 1.2秒` | TTFT 已确定；「生成中」从首 token 起计时 |
-| 已拿到 usage 或本轮已结束 | `本轮 3.6秒 · 142 tok/s` | 本轮最终（或当前）的首 token 延迟与输出速度 |
+| 本轮还没有任何一步结算（一轮的第一答） | `第 1 步 等待首字 2.3秒` / `第 1 步 3.6秒 · 生成中 1.2秒` | 没有已结算的步可看，就实时描述这一步：从它的 `step/start`（还没有任何 Step 时从 `turn/start`）计时 |
+| 已有结算过的步（常态） | `第 54 步 4.1秒 · 92 tok/s` | 上一步（最近的已结算步）的完整数字；当前步在跑也不切换，等它结算后再切过去 |
 
-- **TTFT（本轮）**：本轮里最早那个同时有 `step/start` 和首 token 的 Step，`首 token 时间 − Step 开始时间`。首 token 判定与 Host 的 `isTokenDelta` 一致（非空 text / reasoning delta，或带名字/参数的工具调用 delta）。
-- **首字累计等待（本轮）**：把**每一步各自的**首字等待加起来——`sum(首 token 时间 − 该步开始时间)`。一轮里只要有第二次等待（工具调用后的第二步、重试后的新 Step），它就大于 TTFT；单步的一轮里它等于 TTFT，因此**不单独占一行**。正在等某个 Step 的首 token 时，这一项会把「已经等了多少」实时加进去并每秒跳动，触发器上也会追加 `· 累计 X秒`，这样第二步重新计时时不会把前面已经等掉的时间藏起来。
-- **TPS（本轮）**：本轮里同时有首 token、解码结束时间和 provider usage 的 Step，输出 token 求和除以解码时间求和；解码时间为 0 时不显示速度。
-- **不编造**：不用「已收到的 delta 数」冒充 token 数，也不给进行中的 Step 编造时长；没有记录到的项显示「未记录」。
-- **点一下弹窗**：和自带「会话统计」同款面板（固定定位、贴在上方、越界夹进视口、随滚动/窗口变化重新定位、点外面或 Esc 关闭），内容是本轮的 TTFT、首字累计等待（仅多步时）、TPS、输出 token、解码用时、步数。
-- **数据来源**：`ctx.sessions.binding(sessionId).eventSource`——浏览器本来就有的会话事件窗口。流式期间用 `assistant/live-chunk`（transient 行）拿到首 token 的精确时刻；刷新页面后（transient 行已消失）靠 `assistant/message` 内嵌的 compact 计时流重建 TTFT；token 数来自 usage chunk 或 `assistant/message.usage`。折叠只保留最新一轮，走「revision 恰好 +1 且变更是 append」的快路径，不重扫也不重新物化整个窗口。
+- **只看最近一个已结算的步**：token 数与解码用时只有等该步结算（provider 在流末尾报 usage）后才存在，而一轮几十步，最新一步几乎总是刚起步——描述它只会得到「等待首字 0秒」加三个「未记录」。所以胶囊跟的是最近的**已结算**步：当前步在跑时继续显示上一步的完整数字，它结算后立即切换；本轮还没有任何一步结算时，才实时描述当前步。轮次信息压成面板底部一行（第几轮、已跑多少步、整轮首字累计等待），不混进那一步的数字里。
+- **什么时候每秒跳动**：只有还有东西在动时才计时——描述的步在等首 token 或在生成，或本轮正在等某一步的首 token（底部那行的累计等待在涨）。其余时间数字是定格的。
+- **TTFT（本步）**：`该步首 token 时间 − 该步开始时间`。首 token 判定与 Host 的 `isTokenDelta` 一致（非空 text / reasoning delta，或带名字/参数的工具调用 delta）。
+- **TPS（本步）**：只有同时有首 token、解码结束时间和 provider usage 的步才给速度——本步输出 token 除以本步解码时间；解码时间为 0 时不显示。
+- **首字累计等待（整轮上下文）**：把**每一步各自的**首字等待加起来——`sum(首 token 时间 − 该步开始时间)`。它回答的是「这一轮为了说话一共等了多久」，所以留在底部那一行；某一步正在等首 token 时它会实时加上去并每秒跳动。
+- **不编造**：不用「已收到的 delta 数」冒充 token 数，也不给进行中的步编造时长；没有记录到的项显示「未记录」。一轮结束后胶囊不再计数，即使最后一步没有报结算——已经结束的轮次没有人在等。
+- **点一下弹窗**：和自带「会话统计」同款面板（固定定位、贴在上方、越界夹进视口、随滚动/窗口变化重新定位、点外面或 Esc 关闭），主体是本步的 TTFT、TPS、输出 token、解码用时，底部一行是整轮上下文：`第 1 轮 · 113 步 · 首字累计等待 13分11秒`。
+- **数据来源**：`ctx.sessions.binding(sessionId).eventSource`——浏览器本来就有的会话事件窗口。流式期间用 `assistant/live-chunk`（transient 行）拿到首 token 的精确时刻；刷新页面后（transient 行已消失）靠 `assistant/message` 内嵌的 compact 计时流重建 TTFT；token 数来自 usage chunk 或 `assistant/message.usage`。折叠只保留最新一轮、按步分别记时序，走「revision 恰好 +1 且变更是 append」的快路径，不重扫也不重新物化整个窗口。
 
 ## 功能二：按工作区默认模型（原 `dsh-workspace-default-model`）
 
@@ -174,7 +175,7 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 ## 验证
 
 1. `npm test`（离线，不需要 Harness 在跑）——五套断言全部通过：
-   - `test/fold.mjs`（30 项）：流式 TTFT、usage chunk、结算后从 compact 流重建 TTFT、多 Step 轮次、重试保留更早的首 token、空轮次不上屏、窗口从中间开始、畸形 usage、陈旧 turn 事件、读缓存增量与 settle 重算、同批 settle+append 整体重算、追加路径不重新物化窗口、没有 `step/start` 的 Step 处理、格式化函数、弹出窗口每一行文字，以及**首字累计等待**（多步求和、第二步等待时实时累加并写进触发器、单步不占行）。
+   - `test/fold.mjs`（31 项）：流式 TTFT、usage chunk、结算后从 compact 流重建 TTFT、多 Step 轮次、重试保留更早的首 token、空轮次不上屏、窗口从中间开始、畸形 usage、陈旧 turn 事件、读缓存增量与 settle 重算、同批 settle+append 整体重算、追加路径不重新物化窗口、没有 `step/start` 的 Step 处理、格式化函数、弹出窗口每一行文字，以及**按步统计**（只看最近已结算的步、正在飞的步不顶掉它、本轮还没结算时实时描述当前步、整轮首字累计等待落在底部一行并随等待增加、结束的轮次不再计数）。
    - `test/manifest.mjs`（12 项）：包名/版本/协议、patch 里**恰好一行**且 id 与包名一致、exports、`dsh.client`（含 6 项 prefetch 列表）、发布文件集（含 `match.js`）、`engines.dsh` 与 `dsh.engines.dsh`、locale 文件，以及能自发现本机 dsh 时跑的**真实**兼容门（0.2 线与 0.3 线都必须通过，0.1.0 与 0.4.0 必须被拒）。
    - `test/match.mjs`：路径匹配规则（最长前缀/大小写/尾分隔符）。
    - `test/host-probe.mjs`（39 项）：用最小 Cordis 上下文跑真实 `apply`——设置页策略、映射命中、首个请求改路由、不支持的 effort 退回（只有 `UNSUPPORTED_REASONING_EFFORT` 才退回）、创建方没指定路由时映射仍生效、创建方自己的 effort 优先、resume/fork/子代理不干预、活引用 Config、`getProjections` → `snapshot` → `stateOf` 三级读取回落（三种注册表各跑一遍）。
@@ -187,7 +188,7 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
      config:
        mappings: []
    ```
-3. 页面侧（刷新一次后）：输入框下方应出现「本轮」胶囊，排在自带两条统计之后；设置里应有「按工作区默认模型」一页，卡片与工作区行都能保存。
+3. 页面侧（刷新一次后）：输入框下方应出现「第 N 步」胶囊，排在自带两条统计之后；设置里应有「按工作区默认模型」一页，卡片与工作区行都能保存。
 4. `npm run probe:sessions -- 8`：按写入时间列出最近会话的 `cwd`、首个 `model/selection` 与首个 `request/header` 路由，用来核对映射是否真的生效。
 
 ## 局限

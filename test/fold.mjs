@@ -281,21 +281,23 @@ check('formatted figures match the shipped dialog shape', () => {
 	assert.equal(formatCount(1234567), '1,234,567');
 });
 
-check('the panel counts the wait up while the first token is pending', () => {
+check('the panel counts this Step wait up while the first token is pending', () => {
 	const summary = summarise(foldEntries([
 		durable(ev('turn/start', 1000, { turn: 12 })),
 		durable(ev('step/start', 1100, { turn: 12, step: 1 })),
 	]));
 	const figures = displayFigures(summary, 3300, fakeT);
-	assert.equal(figures.label, 'Turn waiting for first token 2.2s', 'the trigger and the panel share one string');
+	assert.equal(figures.label, 'Step 1 waiting for first token 2.2s', 'the trigger and the panel share one string');
+	assert.equal(figures.step.pending, 'awaiting');
+	assert.equal(figures.rows.length, 4, 'the Step contributes four figures; the Turn is the line beneath them');
 	assert.equal(figures.rows[0].value, 'waiting for first token 2.2s');
 	assert.equal(figures.rows[1].value, 'not recorded');
 	assert.equal(figures.rows[2].value, 'not recorded');
 	assert.equal(figures.rows[3].value, 'not recorded');
-	assert.equal(figures.rows[4].value, '1');
+	assert.equal(figures.turnLine, 'Turn 12 · 1 step · first-token wait 2.2s', 'the Turn bill carries the same live wait');
 });
 
-check('the panel reports the settled Turn with grouped tokens', () => {
+check('the panel reports the settled Step with grouped tokens', () => {
 	const summary = summarise(foldEntries([
 		durable(ev('turn/start', 1000, { turn: 12 })),
 		durable(ev('step/start', 1100, { turn: 12, step: 1 })),
@@ -304,13 +306,10 @@ check('the panel reports the settled Turn with grouped tokens', () => {
 		durable(ev('turn/end', 2700, { turn: 12, reason: 'success' })),
 	]));
 	const figures = displayFigures(summary, 9000, fakeT);
-	assert.equal(figures.label, 'Turn 0.5s · 1234 tok/s');
+	assert.equal(figures.label, 'Step 1 0.5s · 1234 tok/s');
 	assert.equal(figures.live, null);
-	assert.equal(figures.rows[0].value, '0.5s');
-	assert.equal(figures.rows[1].value, '1234 tok/s');
-	assert.equal(figures.rows[2].value, '1,234');
-	assert.equal(figures.rows[3].value, '1s');
-	assert.equal(figures.rows[4].value, '1');
+	assert.deepEqual(figures.rows.map((row) => row.value), ['0.5s', '1234 tok/s', '1,234', '1s']);
+	assert.equal(figures.turnLine, 'Turn 12 · 1 step · first-token wait 0.5s');
 });
 
 check('the panel names the generating wait before usage arrives', () => {
@@ -320,12 +319,13 @@ check('the panel names the generating wait before usage arrives', () => {
 		delta(1600, 3, 1, 'He'),
 	]));
 	const figures = displayFigures(summary, 4000, fakeT);
-	assert.equal(figures.label, 'Turn 0.5s · generating 2.4s');
+	assert.equal(figures.label, 'Step 1 0.5s · generating 2.4s');
 	assert.equal(figures.rows[0].value, '0.5s');
 	assert.equal(figures.rows[1].value, 'generating 2.4s');
+	assert.equal(figures.rows[2].value, 'not recorded', 'tokens arrive with usage, not with the first delta');
 });
 
-check('a single-Step Turn prints no cumulative row', () => {
+check('the Turn bill is its own line, not a fifth figure', () => {
 	const summary = summarise(foldEntries([
 		durable(ev('turn/start', 1000, { turn: 3 })),
 		durable(ev('step/start', 1100, { turn: 3, step: 1 })),
@@ -335,11 +335,11 @@ check('a single-Step Turn prints no cumulative row', () => {
 	]));
 	const figures = displayFigures(summary, 4000, fakeT);
 	assert.equal(summary.waitSteps, 1);
-	assert.equal(figures.rows.length, 5, 'one Step waits once: a second row would repeat the TTFT');
-	assert.equal(figures.rows.some((row) => row.label === 'Cumulative first-token wait'), false);
+	assert.equal(figures.rows.length, 4, 'the Step figures stay four; the Turn bill moved to its own line');
+	assert.equal(figures.turnLine, 'Turn 3 · 1 step · first-token wait 0.5s');
 });
 
-check('a multi-Step Turn sums every first-token wait', () => {
+check('a multi-Step Turn reports the newest Step, not the first', () => {
 	const summary = summarise(foldEntries([
 		durable(ev('turn/start', 1000, { turn: 4 })),
 		// Step 1 asks for a Tool call: its first token lands after 0.6s.
@@ -356,34 +356,60 @@ check('a multi-Step Turn sums every first-token wait', () => {
 	assert.equal(summary.waitedMs, 2700, "every Step's wait is summed");
 	assert.equal(summary.waitSteps, 2);
 	const figures = displayFigures(summary, 9000, fakeT);
-	assert.equal(figures.rows.length, 6);
-	assert.equal(figures.rows[1].label, 'Cumulative first-token wait');
-	assert.equal(figures.rows[1].value, '2.7s');
-	assert.equal(figures.rows[2].label, 'Output speed (TPS)');
-	assert.equal(figures.cumulativeWaitMs, 2700);
+	assert.equal(figures.step.step, 2, 'the pill describes the newest Step, not the first');
+	assert.equal(figures.step.ttftMs, 2100, "the newest Step's own latency");
+	assert.equal(figures.rows[0].value, '2.1s', 'not the first Step 0.6s');
+	assert.equal(figures.rows[3].value, '0.5s', "the newest Step's own decode window");
+	assert.equal(figures.turnLine, 'Turn 4 · 2 steps · first-token wait 2.7s', 'the Turn line keeps the sum');
 });
 
-check('the trigger carries the total while another Step waits', () => {
+check('the panel keeps the last settled Step while the next one waits', () => {
 	const summary = summarise(foldEntries([
 		durable(ev('turn/start', 1000, { turn: 6 })),
 		durable(ev('step/start', 1100, { turn: 6, step: 1 })),
 		delta(1600, 6, 1, 'search('),
-		// This attempt reported no usage, so the Turn is still "generating".
+		// This attempt reported no usage, so this Step has no token figure.
 		settlement(1700, 6, 1, [], undefined),
-		// Step 2 has not produced a token yet: its live wait is on top of step 1's.
+		// Step 2 has not produced a token yet.
 		durable(ev('step/start', 4000, { turn: 6, step: 2 })),
 	]));
 	assert.equal(summary.pending, 'generating');
+	assert.equal(summary.step.step, 1, 'the Step in flight has no figures yet, so the settled one is shown');
+	assert.equal(summary.step.pending, null, 'a settled Step is not live');
 	assert.equal(summary.waitingStepStart, 4000);
 	assert.equal(summary.waitedMs, 500);
-	// 5500ms: step 2 has been waiting 1.5s on top of the 0.5s already paid.
+	// 5500ms: this Step has been waiting 1.5s; the Turn bill carries the 0.5s the
+	// earlier Step already paid.
 	const figures = displayFigures(summary, 5500, fakeT);
-	assert.equal(figures.rows[1].label, 'Cumulative first-token wait');
-	assert.equal(figures.rows[1].value, '2s');
-	assert.equal(figures.label, 'Turn 0.5s · generating 3.9s · total 2s');
-	// One second later the cumulative figure keeps counting, the way the shipped
-	// live rows do.
-	assert.equal(displayFigures(summary, 6500, fakeT).rows[1].value, '3s');
+	assert.equal(figures.label, 'Step 1 0.5s');
+	assert.equal(figures.rows[2].value, 'not recorded', 'this attempt reported no usage');
+	assert.equal(figures.turnLine, 'Turn 6 · 2 steps · first-token wait 2s');
+	assert.equal(figures.ticking, true, 'the Turn bill is still counting the Step that waits');
+	// One second later both live figures keep counting, the way the shipped rows do.
+	const later = displayFigures(summary, 6500, fakeT);
+	assert.equal(later.label, 'Step 1 0.5s', 'the described Step does not change while Step 2 waits');
+	assert.equal(later.turnLine, 'Turn 6 · 2 steps · first-token wait 3s');
+});
+
+check('a Step still in flight never displaces the last settled one', () => {
+	const summary = summarise(foldEntries([
+		durable(ev('turn/start', 1000, { turn: 9 })),
+		durable(ev('step/start', 1100, { turn: 9, step: 1 })),
+		delta(1600, 9, 1, 'a'),
+		settlement(2600, 9, 1, [], { outputTokens: 100 }),
+		durable(ev('step/start', 3000, { turn: 9, step: 2 })),
+		delta(3500, 9, 2, 'b'),
+		settlement(4500, 9, 2, [], { outputTokens: 400 }),
+		// Step 3 has just started: no first token, no usage, nothing to report.
+		durable(ev('step/start', 5000, { turn: 9, step: 3 })),
+	]));
+	assert.equal(summary.steps, 3);
+	const figures = displayFigures(summary, 5500, fakeT);
+	assert.equal(figures.step.step, 2, 'the pill reports the last settled Step');
+	assert.equal(figures.label, 'Step 2 0.5s · 400 tok/s');
+	assert.deepEqual(figures.rows.map((row) => row.value), ['0.5s', '400 tok/s', '400', '1s']);
+	assert.equal(figures.ticking, true, 'the Turn bill still counts the Step that waits');
+	assert.equal(figures.turnLine, 'Turn 9 · 3 steps · first-token wait 1.5s');
 });
 
 check('the read cache reuses one summary per window and follows appends', () => {
@@ -479,8 +505,9 @@ check('a Step without its step/start boundary counts as output, never as waiting
 	const generating = summarise(foldEntries([delta(1000, 5, 2, 'streaming')]));
 	assert.equal(generating.ttftMs, null);
 	assert.equal(generating.pending, 'generating');
+	assert.equal(generating.step.pending, 'generating', 'the Step is streaming, not waiting');
 	const live = displayFigures(generating, 3000, fakeT);
-	assert.equal(live.label, 'Turn generating 2s');
+	assert.equal(live.label, 'Step 2 generating 2s');
 	assert.equal(live.rows[0].value, 'not recorded');
 	assert.equal(live.rows[1].value, 'generating 2s');
 
@@ -491,8 +518,9 @@ check('a Step without its step/start boundary counts as output, never as waiting
 	assert.equal(settled.pending, null);
 	assert.equal(settled.decodeTokens, 50);
 	assert.equal(settled.tps, 50);
+	assert.equal(settled.step.pending, null, 'the usage chunk closed this Step decode window');
 	const figures = displayFigures(settled, 3000, fakeT);
-	assert.equal(figures.label, 'Turn 50 tok/s');
+	assert.equal(figures.label, 'Step 2 50 tok/s');
 	assert.equal(figures.rows[0].value, 'not recorded');
 	assert.equal(figures.rows[1].value, '50 tok/s');
 });
@@ -555,7 +583,8 @@ check('a Turn with output but no figure labels itself without a stray separator'
 	assert.equal(summary.ttftMs, null, 'no step/start, so no latency can be claimed');
 	assert.equal(summary.tps, null);
 	const figures = displayFigures(summary, 3000, fakeT);
-	assert.equal(figures.label, 'Turn', 'the trigger must not read as a truncated "Turn "');
+	assert.equal(figures.step.pending, null, 'an ended Turn is not waiting for anything');
+	assert.equal(figures.label, 'Step 1', 'the trigger must not read as a truncated "Step "');
 });
 
 if (process.exitCode === 1) {
