@@ -37,7 +37,7 @@ function check(name, run) {
 }
 
 /** The declared support range, from the one place DSH enforces it. */
-const declaredRange = '>=0.2.0-rc.2 <0.3.0-0';
+const declaredRange = '>=0.2.0-rc.2 <0.4.0-0';
 
 check('identity and packaging fields are present', () => {
 	assert.equal(manifest.name, 'dsh-local-kit');
@@ -178,8 +178,14 @@ if (appBoot === null) {
 			assert.equal(issue.name, manifest.name);
 			assert.equal(issue.exempted, false);
 		});
+		check('the 0.2 line the bundle grew up on stays accepted', () => {
+			assert.equal(gate.evaluatePluginCompatibility(manifest, {}, '0.2.2-rc.5'), undefined, '0.2.2-rc.5 must stay accepted');
+		});
+		check('the 0.3 line the bundle was adapted to is accepted', () => {
+			assert.equal(gate.evaluatePluginCompatibility(manifest, {}, '0.3.0-rc.1'), undefined, '0.3.0-rc.1 must be accepted');
+		});
 		check('a later release line is refused', () => {
-			assert.notEqual(gate.evaluatePluginCompatibility(manifest, {}, '0.3.0'), undefined, 'the <0.3.0-0 ceiling must hold');
+			assert.notEqual(gate.evaluatePluginCompatibility(manifest, {}, '0.4.0'), undefined, 'the <0.4.0-0 ceiling must hold');
 		});
 	} catch (error) {
 		console.log(`SKIP host compatibility gate: ${error.message}`);

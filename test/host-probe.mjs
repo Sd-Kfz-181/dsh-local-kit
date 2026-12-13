@@ -47,12 +47,19 @@ const MAPPINGS = [
  * A Context carrying the injected services, plus the recording stubs.
  *
  * `recorded` maps a Session to the model selection it already recorded (the
- * `modelSelection` projection's state), and `legacy` drops `snapshot` so the
- * pre-0.2.2 registry face is exercised.
+ * `modelSelection` projection's state), `snapshotOnly` drops `getProjections`
+ * so the 0.2.2–0.2.3 face is exercised, and `legacy` drops `snapshot` too so the
+ * pre-0.2.2 `stateOf(session, key)` face is exercised.
  */
-function harness({ deployment = { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash' }, resolveCallConfig, recorded = new Map(), legacy = false } = {}) {
+function harness({
+	deployment = { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash' },
+	resolveCallConfig,
+	recorded = new Map(),
+	legacy = false,
+	snapshotOnly = false,
+} = {}) {
 	const record = { configure: [] };
-	const calls = { snapshot: 0, stateOf: 0 };
+	const calls = { getProjections: 0, snapshot: 0, stateOf: 0 };
 	const ctx = new Context();
 	ctx.provide('agentDefaultModel', {
 		currentSelection: () => ({ ...deployment }),
@@ -75,6 +82,13 @@ function harness({ deployment = { provider: 'dsh-opencode-go', model: 'deepseek-
 	if (!legacy) {
 		projections.snapshot = (session, keys) => {
 			calls.snapshot += 1;
+			const selected = keys === undefined || keys.includes('modelSelection');
+			return { asOfSeq: 0, values: selected ? { modelSelection: view(session) } : {} };
+		};
+	}
+	if (!legacy && !snapshotOnly) {
+		projections.getProjections = (session, keys) => {
+			calls.getProjections += 1;
 			const selected = keys === undefined || keys.includes('modelSelection');
 			return { asOfSeq: 0, values: selected ? { modelSelection: view(session) } : {} };
 		};
@@ -356,19 +370,31 @@ function selectingAgent(cwd) {
 	check('a Session with a recorded selection is not remapped', appended.length, 0);
 }
 
-// 16. The recorded selection is read through `snapshot`, the registry face that
-//     replaced the deprecated `stateOf(session, key)` on Harness 0.2.2.
+// 16. The recorded selection is read through `getProjections`, the registry face
+//     that replaced `snapshot` on Harness 0.2.3-alpha.4.
 {
 	const { ctx, calls } = harness();
 	await mount(ctx, { mappings: MAPPINGS });
 	const { agent, appended } = freshAgent(MEMBER);
 	ctx.emit('agent/created', { agent, source: 'startup' });
 	await settle();
-	check('the read goes through snapshot', [calls.snapshot > 0, calls.stateOf], [true, 0]);
+	check('the read goes through getProjections', [calls.getProjections > 0, calls.snapshot, calls.stateOf], [true, 0, 0]);
 	check('and still applies the mapping', appended[0]?.value, { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' });
 }
 
-// 17. A registry that predates `snapshot` keeps working through `stateOf`.
+// 17. A 0.2.2-era registry has only `snapshot`, which still resolves as the
+//     deprecated alias, so the mapping keeps working there too.
+{
+	const { ctx, calls } = harness({ snapshotOnly: true });
+	await mount(ctx, { mappings: MAPPINGS });
+	const { agent, appended } = freshAgent(MEMBER);
+	ctx.emit('agent/created', { agent, source: 'startup' });
+	await settle();
+	check('a snapshot-only registry still applies the mapping', appended[0]?.value, { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' });
+	check('the snapshot read is the only one used', [calls.snapshot > 0, calls.getProjections, calls.stateOf], [true, 0, 0]);
+}
+
+// 18. A registry that predates `snapshot` keeps working through `stateOf`.
 {
 	const { ctx, calls } = harness({ legacy: true });
 	await mount(ctx, { mappings: MAPPINGS });
@@ -376,10 +402,10 @@ function selectingAgent(cwd) {
 	ctx.emit('agent/created', { agent, source: 'startup' });
 	await settle();
 	check('a legacy registry still applies the mapping', writes[0]?.value, { provider: 'dsh-opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' });
-	check('the legacy read is the only one used', [calls.stateOf > 0, calls.snapshot], [true, 0]);
+	check('the legacy read is the only one used', [calls.stateOf > 0, calls.getProjections, calls.snapshot], [true, 0, 0]);
 }
 
-// 18. A manual model switch between creation and the first request wins.
+// 19. A manual model switch between creation and the first request wins.
 {
 	const { ctx, recorded } = harness();
 	await mount(ctx, { mappings: MAPPINGS });
@@ -392,7 +418,7 @@ function selectingAgent(cwd) {
 	check('a manual switch before the first request keeps the route', [first.provider, first.model], ['strata', 'qwen3.8-flash-next-iq3_s']);
 }
 
-// 19. Harness 0.2.2+ gives the Agent its own selection. The mapping goes through
+// 20. Harness 0.2.2+ gives the Agent its own selection. The mapping goes through
 //     `agent.model.select`, which records the same event, so the plugin must not
 //     append it a second time.
 {
@@ -405,7 +431,7 @@ function selectingAgent(cwd) {
 	check('the plugin appends nothing itself', appended.length, 0);
 }
 
-// 20. On such a Host the request route is fixed before the `agent/request`
+// 21. On such a Host the request route is fixed before the `agent/request`
 //     waterfall runs, and a listener that proposed another route would fail the
 //     step ("use agent.model.select() before step preparation"). The listener
 //     therefore leaves the waterfall exactly as it found it.

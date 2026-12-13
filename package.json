@@ -30,7 +30,7 @@
     "probe:sessions": "node test/session-route-probe.mjs"
   },
   "engines": {
-    "dsh": ">=0.2.0-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.0-rc.2 <0.4.0-0"
   },
   "exports": {
     ".": "./index.js",
@@ -49,7 +49,7 @@
   ],
   "dsh": {
     "engines": {
-      "dsh": ">=0.2.0-rc.2 <0.3.0-0"
+      "dsh": ">=0.2.0-rc.2 <0.4.0-0"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"

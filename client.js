@@ -1300,46 +1300,65 @@ window.__ModuleLoader__.load({
 						return dict[key] ?? EN[key] ?? key;
 					};
 
-					// Each Remote namespace is its own Cordis service under the dotted key
-					// `remote.<namespace>` (api-gateway's RemoteNamespaceService), so
-					// `remote.session` is reachable only from a context that injected that
-					// exact key. The child below waits for it, which also removes the
-					// mount race: a `dsh.client.inject` edge is prefetch metadata, never
-					// apply order.
-					let sessionNamespace = null;
+					// The model catalog moved namespaces in dsh 0.2.3: the settings
+					// controller answers `remote.models.catalog()` now, while earlier hosts
+					// served the same catalogue as `remote.session.modelCatalog()`. Each
+					// Remote namespace is its own Cordis service under the dotted key
+					// `remote.<namespace>` (api-gateway's RemoteNamespaceService), so one is
+					// reachable only from a context that injected that exact key — hence one
+					// watch per key, with the resolver preferring `models` whichever mounted
+					// last. The watches also remove the mount race: a `dsh.client.inject`
+					// edge is prefetch metadata, never apply order.
+					const catalogNamespaces = new Map();
 					let announceReady = null;
-					try {
-						ctx.inject(['remote', 'remote.session'], (child) => {
-							try {
-								const viaGet = child.get('remote.session');
-								if (viaGet !== undefined && viaGet !== null) sessionNamespace = viaGet;
-							} catch {
-								// Fall through to the property path.
-							}
-							if (sessionNamespace === null) {
+					/** Whether one namespace answers the model catalog at all. */
+					const servesCatalog = (namespace) => typeof namespace.catalog === 'function'
+						|| typeof namespace.modelCatalog === 'function';
+					/** Adopt one mounted namespace and tell the page a read may proceed. */
+					const adoptNamespace = (key, namespace) => {
+						catalogNamespaces.set(key, namespace);
+						if (announceReady !== null) announceReady();
+						return () => {
+							if (catalogNamespaces.get(key) === namespace) catalogNamespaces.delete(key);
+						};
+					};
+					for (const key of ['remote.models', 'remote.session']) {
+						try {
+							ctx.inject(['remote', key], (child) => {
+								let namespace = null;
 								try {
-									const viaProperty = child.remote.session;
-									if (viaProperty !== undefined && viaProperty !== null) sessionNamespace = viaProperty;
+									const viaGet = child.get(key);
+									if (viaGet !== undefined && viaGet !== null) namespace = viaGet;
 								} catch {
-									// The namespace stays unavailable; the page says so.
+									// Fall through to the property path.
 								}
-							}
-							if (sessionNamespace !== null && announceReady !== null) announceReady();
-							return () => {
-								sessionNamespace = null;
-							};
-						});
-					} catch (error) {
-						console.warn('local-kit: workspace models: remote.session watch not installed', error);
+								if (namespace === null) {
+									try {
+										const [head, leaf] = key.split('.');
+										const viaProperty = child[head]?.[leaf];
+										if (viaProperty !== undefined && viaProperty !== null) namespace = viaProperty;
+									} catch {
+										// The namespace stays unavailable; the page says so.
+									}
+								}
+								if (namespace === null || !servesCatalog(namespace)) return;
+								return adoptNamespace(key, namespace);
+							});
+						} catch (error) {
+							console.warn(`local-kit: workspace models: ${key} watch not installed`, error);
+						}
 					}
-					/** Notified when the namespace service appears, so the page can read it. */
+					/** Notified when a catalogue namespace appears, so the page can read it. */
 					const onNamespaceReady = (listener) => {
 						announceReady = listener;
 						return () => {
 							if (announceReady === listener) announceReady = null;
 						};
 					};
-					const sessionRemoteOf = () => sessionNamespace;
+					/** The catalogue namespace, preferring the current one over the legacy one. */
+					const catalogNamespaceOf = () => catalogNamespaces.get('remote.models')
+						?? catalogNamespaces.get('remote.session')
+						?? null;
 					/** Namespaces the Host actually serves, for the diagnostic line. */
 					const servedNamespaces = () => {
 						try {
@@ -1409,9 +1428,12 @@ window.__ModuleLoader__.load({
 								const mine = (generation += 1);
 								attempt += 1;
 								try {
-									const namespace = sessionRemoteOf();
-									if (namespace === null || namespace === undefined) throw new Error('the remote.session namespace is not mounted yet');
-									const answer = await namespace.modelCatalog();
+									const namespace = catalogNamespaceOf();
+									if (namespace === null || namespace === undefined) throw new Error('no model-catalog namespace is mounted yet');
+									// 0.3.x answers on `models`; the legacy host only has `session`.
+									const answer = typeof namespace.catalog === 'function'
+										? await namespace.catalog()
+										: await namespace.modelCatalog();
 									const value = answer !== null && typeof answer === 'object' && 'ok' in answer
 										? (answer.ok === true ? answer.value : null)
 										: answer;

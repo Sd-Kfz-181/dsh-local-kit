@@ -279,13 +279,14 @@ export function apply(ctx, config) {
 	/**
 	 * Read one Session's recorded model choice through the projection registry.
 	 *
-	 * `sessionProjections.snapshot(session, keys)` is the registry's supported
-	 * read: it returns the requested unit's client-visible view, and the
-	 * `modelSelection` view is `{lastUsed, next}` with `next = pending ??
-	 * lastUsed` — the very value this plugin decides on. The registry-level
-	 * `stateOf(session, key)` this module used before is deprecated on Harness
-	 * 0.2.2 and logs one warning per key, so it remains only as a fallback for a
-	 * Host whose registry predates `snapshot`.
+	 * `sessionProjections.getProjections(session, keys)` is the registry's
+	 * current read — dsh 0.2.3-alpha.4 renamed it from `snapshot`, which still
+	 * resolves as a deprecated alias: it returns the requested unit's
+	 * client-visible view, and the `modelSelection` view is `{lastUsed, next}`
+	 * with `next = pending ?? lastUsed` — the very value this plugin decides on.
+	 * The registry-level `stateOf(session, key)` this module used before is
+	 * deprecated and logs one warning per key, so it remains only as a fallback
+	 * for a Host whose registry predates both reads.
 	 * @param ctx - Context carrying the `sessionProjections` registry.
 	 * @param session - Session whose recorded selection is read.
 	 * @returns the recorded selection, `null` when none is recorded, or
@@ -293,8 +294,13 @@ export function apply(ctx, config) {
 	 */
 	function recordedSelection(ctx, session) {
 		const projections = ctx.sessionProjections;
-		if (typeof projections.snapshot === 'function') {
-			const view = projections.snapshot(session, ['modelSelection']).values.modelSelection;
+		const read = typeof projections.getProjections === 'function'
+			? projections.getProjections(session, ['modelSelection'])
+			: typeof projections.snapshot === 'function'
+				? projections.snapshot(session, ['modelSelection'])
+				: undefined;
+		if (read !== undefined) {
+			const view = read?.values?.modelSelection;
 			return view === undefined ? undefined : view.next;
 		}
 		const state = projections.stateOf(session, 'modelSelection');

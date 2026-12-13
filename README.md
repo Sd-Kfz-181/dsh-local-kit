@@ -41,7 +41,7 @@ dsh 自带的「会话统计」是整个会话的平均值——它的 TTFT 是 
 - 页面顶部是**全局默认模型**卡片：provider/model 选择器（模型带思考强度时再给一个强度选择器）和「保存全局默认模型」。这是对 `agent-default-model` 那条 row 的**一次原子替换**（`set provider` + `set model` + `set|unset reasoningEffort`），写入走 Harness 自己的 settings 传输（`ctx.configForms`），和会话里的模型选择器同一个事实来源。
 - 页面按**你实际的工作区**列出每一行，每行一个 provider/model 选择器；选「跟随全局默认模型」= 该工作区不写映射。
 - **保存**写本 bundle 自己的 Config，落到 profile `cordis.patch.yml` 里 `local-kit` 这条覆盖的 `config.mappings`，运行中的 Loader 热应用，不用重启。
-- 模型列表来自 Host 的 `remote.session.modelCatalog()`；已保存但不在目录里的模型会标注「不在当前模型列表中」并保留。单个 provider 拉取失败列在 `ModelCatalog.failures` 里，页面会列出来。
+- 模型列表来自 Host 的 `remote.models.catalog()`（dsh 0.2.3 起；更早的 Host 回落到 `remote.session.modelCatalog()`，两个命名空间按可用性自动选择）；已保存但不在目录里的模型会标注「不在当前模型列表中」并保留。单个 provider 拉取失败列在 `ModelCatalog.failures` 里，页面会列出来。
 - 写入带 revision 栅栏：编辑开始时读到的 revision 随写入一起发出，别处改过配置时 Host 拒绝并提示，而不是静默丢弃。
 - 行按 **Host 自己的路径规则**归组：只有 Windows Host 折叠大小写，页面也只在那时折叠；两个只有大小写不同的目录在 macOS/Linux 上各占一行，保存不会合并或改写。
 
@@ -115,7 +115,7 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 ## 支持的 dsh 版本
 
 ```json
-"engines": { "dsh": ">=0.2.0-rc.2 <0.3.0-0" }
+"engines": { "dsh": ">=0.2.0-rc.2 <0.4.0-0" }
 ```
 
 顶层 `engines.dsh` 是 dsh 0.2.1 起真正被读的那一份（`evaluatePluginCompatibility` 见到它就返回，不再看 `peerDependencies`），`dsh.engines.dsh` 保留为同一范围的徽标副本，`test/manifest.mjs` 断言两者一致。
@@ -123,9 +123,13 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 **manifest 里不声明 `peerDependencies`**：只要存在 peer 块，pnpm 每次 `link:` 安装都会打印「the linked in dependency will not resolve the peer dependencies」的警告，而兼容门在有 `engines.dsh` 时根本不读 peer；全部标成 `peerDependenciesMeta.optional` 也照旧告警（实测 pnpm 12.14.0）。客户端半真正依赖的六个包仍列在 `dsh.client.inject` 里，由 `dsh-client-modules` 在加载时逐个校验，某个包改名或拆包会在页面加载阶段直接报错，不会静默失效。
 
 - 合并前两个插件分别在 **dsh 0.2.0-rc.2 / 0.2.1-rc.1 / 0.2.1-rc.2 / 0.2.2-rc.1** 上实测；
-- 合并后在 **dsh 0.2.2-rc.5** 上重跑了全部自测，其中包括**真实**的 `evaluatePluginCompatibility`（断言当前运行时通过，且 0.1.0 / 0.3.0 被拒）；
-- rc.3 → rc.5 的升级指南只有两条（DeepSeek 内容拒答错误码改名、DeepSeek 模型上的搜索默认走旧版 Messages 搜索），都不触及本 bundle 用到的任何表面。
-- 升级到 0.3.x 后想先用着可以走豁免：`plugin_manager` 的 `set_version_exemption`（风险自负）。
+- 合并后在 **dsh 0.2.2-rc.5** 上重跑了全部自测，其中包括**真实**的 `evaluatePluginCompatibility`（断言当前运行时通过，且 0.1.0 被拒）；
+- 3.2.0 适配 **dsh 0.3.0-rc.1**，上界因此抬到 `<0.4.0-0`。`0.2.2-rc.5 → 0.3.0-rc.1` 之间的升级指南逐条核对过，只有两处触及本 bundle 的表面：
+  - 模型目录从 `remote.session.modelCatalog()` 移到 `remote.models.catalog()`（0.2.3-alpha.3 的 `models-remote`）。两个命名空间都探测，`models` 优先，旧 Host 仍走旧方法；
+  - 投影热读 `sessionProjections.snapshot()` 更名为 `getProjections()`（0.2.3-alpha.4 的 `session-state-map`）。`snapshot` 仍作弃用别名解析，所以读取按 `getProjections` → `snapshot` → `stateOf` 三级回落。
+
+  其余变更（`agent/created` 载荷与 `agent.model.select`、`modelSelection` 视图形状、`settings.configure`、`slots` 注册签名与 `settings.section` / `conversation.composer.dock` 两个插槽、事件窗口协议与 `step/start` 等事件名、React 19 客户端运行时）都到 0.3.0-rc.1 的包里逐项核对过，未变。
+- 升级到 0.4.x 后想先用着可以走豁免：`plugin_manager` 的 `set_version_exemption`（风险自负）。
 
 ## 配置
 
@@ -171,10 +175,10 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 
 1. `npm test`（离线，不需要 Harness 在跑）——五套断言全部通过：
    - `test/fold.mjs`（30 项）：流式 TTFT、usage chunk、结算后从 compact 流重建 TTFT、多 Step 轮次、重试保留更早的首 token、空轮次不上屏、窗口从中间开始、畸形 usage、陈旧 turn 事件、读缓存增量与 settle 重算、同批 settle+append 整体重算、追加路径不重新物化窗口、没有 `step/start` 的 Step 处理、格式化函数、弹出窗口每一行文字，以及**首字累计等待**（多步求和、第二步等待时实时累加并写进触发器、单步不占行）。
-   - `test/manifest.mjs`（10 项）：包名/版本/协议、patch 里**恰好一行**且 id 与包名一致、exports、`dsh.client`（含 6 项 prefetch 列表）、发布文件集（含 `match.js`）、`engines.dsh` 与 `dsh.engines.dsh`、locale 文件，以及能自发现本机 dsh 时跑的**真实**兼容门。
+   - `test/manifest.mjs`（12 项）：包名/版本/协议、patch 里**恰好一行**且 id 与包名一致、exports、`dsh.client`（含 6 项 prefetch 列表）、发布文件集（含 `match.js`）、`engines.dsh` 与 `dsh.engines.dsh`、locale 文件，以及能自发现本机 dsh 时跑的**真实**兼容门（0.2 线与 0.3 线都必须通过，0.1.0 与 0.4.0 必须被拒）。
    - `test/match.mjs`：路径匹配规则（最长前缀/大小写/尾分隔符）。
-   - `test/host-probe.mjs`（34 项）：用最小 Cordis 上下文跑真实 `apply`——设置页策略、映射命中、首个请求改路由、不支持的 effort 退回（只有 `UNSUPPORTED_REASONING_EFFORT` 才退回）、创建方没指定路由时映射仍生效、创建方自己的 effort 优先、resume/fork/子代理不干预、活引用 Config、`sessionProjections.snapshot` 读取与旧 `stateOf` 兜底。
-   - `test/client-global-probe.mjs`（49 项）：桩模块加载器 + 极小 React + 桩服务**挂载真正的设置页组件**，断言全局默认卡片的一次 `mutate`（三个 op + revision 栅栏）、脏状态与已保存、被拒写提示、命名空间缺失时只读降级、映射行独立、大小写与 Windows 折叠规则、Host 三个字段确实是 `volatile`。
+   - `test/host-probe.mjs`（39 项）：用最小 Cordis 上下文跑真实 `apply`——设置页策略、映射命中、首个请求改路由、不支持的 effort 退回（只有 `UNSUPPORTED_REASONING_EFFORT` 才退回）、创建方没指定路由时映射仍生效、创建方自己的 effort 优先、resume/fork/子代理不干预、活引用 Config、`getProjections` → `snapshot` → `stateOf` 三级读取回落（三种注册表各跑一遍）。
+   - `test/client-global-probe.mjs`（54 项）：桩模块加载器 + 极小 React + 桩服务**挂载真正的设置页组件**，断言全局默认卡片的一次 `mutate`（三个 op + revision 栅栏）、脏状态与已保存、被拒写提示、命名空间缺失时只读降级、映射行独立、大小写与 Windows 折叠规则、模型目录优先走 `remote.models` 且旧 Host 回落 `remote.session`、Host 三个字段确实是 `volatile`。
 2. `dsh --profile web --dump-config` 里应看到：
    ```yaml
    # == dsh-local-kit

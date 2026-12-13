@@ -5,8 +5,9 @@
  *
  * The page is plain-JavaScript React over `ctx.configForms`, so it needs no
  * Harness running: the stub below supplies exactly the surfaces `client.js`
- * touches (`slots`, `locale`, `configForms`, `remote.session`) plus the hooks
- * Section uses. That is what makes it possible to assert the whole write path —
+ * touches (`slots`, `locale`, `configForms`, `remote.models`, and the legacy
+ * `remote.session`) plus the hooks Section uses. That is what makes it possible
+ * to assert the whole write path —
  * the ops `mutate` receives, the disabled states, and the draft/dirty cycle —
  * without a browser.
  *
@@ -34,7 +35,7 @@ const routeKey = (provider, model) => `${provider}\u0000${model}`;
 const ROUTE_EFFORT = routeKey('p1', 'm-effort');
 const ROUTE_PLAIN = routeKey('p1', 'm-plain');
 
-/** A catalog shaped like `remote.session.modelCatalog()` answers. */
+/** A catalog shaped like `remote.models.catalog()` / `remote.session.modelCatalog()` answers. */
 function catalog(defaultSelection) {
 	return {
 		groups: [{
@@ -229,17 +230,33 @@ function form(snapshot) {
 
 /**
  * Mount the page over stub services.
- * @param options - mapping/global form snapshots, catalog, and workspaces.
- * @returns the mounted tree, the forms, and the re-render flush.
+ * @param options - mapping/global form snapshots, catalog, workspaces, and which
+ *   catalogue namespaces the stub Host serves.
+ * @returns the mounted tree, the forms, the per-namespace call counts, and the
+ *   re-render flush.
  */
-function mountSection({ mappings = [], global = undefined, catalogValue = undefined, workspaces = undefined } = {}) {
+function mountSection({
+	mappings = [],
+	global = undefined,
+	catalogValue = undefined,
+	workspaces = undefined,
+	served = ['remote.models', 'remote.session'],
+} = {}) {
 	const forms = {
 		[MAPPING_NS]: form({ status: 'ready', value: { mappings }, writable: true, mode: 'host', revision: 3 }),
 		[GLOBAL_NS]: global ?? form({ status: 'ready', value: { provider: 'p1', model: 'm-effort', reasoningEffort: 'high' }, writable: true, mode: 'host', revision: 7 }),
 	};
-	const sessionNamespace = {
-		modelCatalog: async () => ({ ok: true, value: catalogValue ?? catalog({ provider: 'p1', model: 'm-effort', reasoningEffort: 'high' }) }),
+	/** How many times each namespace answered, so the choice between them is visible. */
+	const calls = { 'remote.models': 0, 'remote.session': 0 };
+	const answer = async (key) => {
+		calls[key] += 1;
+		return { ok: true, value: catalogValue ?? catalog({ provider: 'p1', model: 'm-effort', reasoningEffort: 'high' }) };
 	};
+	const modelsNamespace = { catalog: () => answer('remote.models') };
+	const sessionNamespace = {
+		modelCatalog: () => answer('remote.session'),
+	};
+	const namespaceOf = (key) => (served.includes(key) ? (key === 'remote.models' ? modelsNamespace : sessionNamespace) : undefined);
 	const configForms = {
 		get: (namespace) => forms[namespace],
 		describe: () => ({ getSnapshot: () => ({ view: { namespaces: [{ ns: MAPPING_NS }, { ns: GLOBAL_NS }] } }) }),
@@ -254,8 +271,8 @@ function mountSection({ mappings = [], global = undefined, catalogValue = undefi
 		on: () => () => {},
 		inject: (_deps, callback) => {
 			callback({
-				get: (key) => (key === 'remote.session' ? sessionNamespace : undefined),
-				remote: { session: sessionNamespace },
+				get: (key) => namespaceOf(key),
+				remote: { models: namespaceOf('remote.models'), session: namespaceOf('remote.session') },
 			});
 			return () => {};
 		},
@@ -282,7 +299,7 @@ function mountSection({ mappings = [], global = undefined, catalogValue = undefi
 	});
 	module.apply(ctx);
 	react.mount(ctx.registered.element, workspaces === undefined ? {} : { useWorkspaces: () => workspaces });
-	return { react, forms, ctx };
+	return { react, forms, ctx, calls };
 }
 
 // The client module registers itself through the page's loader, which the stub
@@ -463,6 +480,23 @@ try {
 	check('the Host namespace declares reasoningEffort volatile', volatileOf('reasoningEffort'), true);
 } catch (error) {
 	console.log(`SKIP the installed @deepseek-ai/dsh-agent-default-model was not resolvable (${String(error)})`);
+}
+
+// 10. The catalogue moved to `remote.models` in dsh 0.2.3. The page must read it
+//     there when the Host serves it, and still answer on a 0.2.x Host that only
+//     has `remote.session.modelCatalog()`.
+{
+	const { react, calls } = mountSection();
+	await react.flush();
+	check('the current models namespace answers the catalogue', calls['remote.models'], 1);
+	check('the legacy namespace is not consulted beside it', calls['remote.session'], 0);
+	check('the route from the new namespace renders', select(react.tree, 'Select a model').props.value, ROUTE_EFFORT);
+}
+{
+	const { react, calls } = mountSection({ served: ['remote.session'] });
+	await react.flush();
+	check('a Host without the models namespace still answers', calls['remote.session'], 1);
+	check('the route from the legacy namespace renders', select(react.tree, 'Select a model').props.value, ROUTE_EFFORT);
 }
 
 console.log(failures === 0 ? '\nall client probes passed' : `\n${failures} client probe(s) failed`);
