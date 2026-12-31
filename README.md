@@ -182,7 +182,7 @@ dsh plugin --profile web remove dsh-local-kit   # 并从 dsh.profile.bundles 去
 
 1. `npm test`（离线，不需要 Harness 在跑）——五套断言全部通过：
    - `test/fold.mjs`（31 项）：流式 TTFT、usage chunk、结算后从 compact 流重建 TTFT、多 Step 轮次、重试保留更早的首 token、空轮次不上屏、窗口从中间开始、畸形 usage、陈旧 turn 事件、读缓存增量与 settle 重算、同批 settle+append 整体重算、追加路径不重新物化窗口、没有 `step/start` 的 Step 处理、格式化函数、弹出窗口每一行文字，以及**按步统计**（只看最近已结算的步、正在飞的步不顶掉它、本轮还没结算时实时描述当前步、整轮首字累计等待落在底部一行并随等待增加、结束的轮次不再计数）。
-   - `test/manifest.mjs`（12 项）：包名/版本/协议、patch 里**恰好一行**且 id 与包名一致、exports、`dsh.client`（含 6 项 prefetch 列表）、发布文件集（含 `match.js`）、`engines.dsh` 与 `dsh.engines.dsh`、locale 文件，以及能自发现本机 dsh 时跑的**真实**兼容门（0.2 线、0.3 线与 0.4 线都必须通过，0.1.0 与 0.5.0 必须被拒）。
+   - `test/manifest.mjs`（13 项）：包名/版本/协议、patch 里**恰好一行**且 id 与包名一致、exports、`dsh.client`（含 6 项 prefetch 列表）、发布文件集（含 `match.js`）、`engines.dsh` 与 `dsh.engines.dsh`、locale 文件，以及能自发现本机 dsh 时跑的**真实**兼容门（0.2 线、0.3 线与 0.4 线都必须通过，0.1.0 与 0.5.0 必须被拒）。
    - `test/match.mjs`：路径匹配规则（最长前缀/大小写/尾分隔符）。
    - `test/host-probe.mjs`（39 项）：用最小 Cordis 上下文跑真实 `apply`——设置页策略、映射命中、首个请求改路由、不支持的 effort 退回（只有 `UNSUPPORTED_REASONING_EFFORT` 才退回）、创建方没指定路由时映射仍生效、创建方自己的 effort 优先、resume/fork/子代理不干预、活引用 Config、`getProjections` → `snapshot` → `stateOf` 三级读取回落（三种注册表各跑一遍）。
    - `test/client-global-probe.mjs`（54 项）：桩模块加载器 + 极小 React + 桩服务**挂载真正的设置页组件**，断言全局默认卡片的一次 `mutate`（三个 op + revision 栅栏）、脏状态与已保存、被拒写提示、命名空间缺失时只读降级、映射行独立、大小写与 Windows 折叠规则、模型目录优先走 `remote.models` 且旧 Host 回落 `remote.session`、Host 三个字段确实是 `volatile`。
